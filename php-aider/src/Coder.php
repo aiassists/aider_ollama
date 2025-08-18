@@ -19,9 +19,30 @@ class Coder
         $messages = [];
 
         // System prompt
+        $system_prompt = <<<PROMPT
+You are a helpful AI programming assistant.
+
+To edit files, please provide your changes in the form of a unified diff.
+
+For example, to edit the file `path/to/file.php`, you would respond with:
+
+```diff
+--- a/path/to/file.php
++++ b/path/to/file.php
+@@ -1,3 +1,3 @@
+ <?php
+-// The old, original content of the file
+-echo "Hello, world!";
++// The new, updated content of the file
++echo "Hello, Aider!";
+ ?>
+```
+
+Only the files you have been shown are available to be edited.
+PROMPT;
         $messages[] = [
             'role' => 'system',
-            'content' => 'You are a helpful AI programming assistant.'
+            'content' => $system_prompt
         ];
 
         // Add file contents to the context
@@ -35,8 +56,7 @@ class Coder
         }
 
         // Add chat history
-        // For now, we are not including the history to keep it simple.
-        // array_push($messages, ...$this->history);
+        array_push($messages, ...$this->history);
 
         // Add the user's message
         $messages[] = ['role' => 'user', 'content' => $userMessage];
@@ -88,5 +108,25 @@ class Coder
         }
 
         return json_decode($response, true);
+    }
+
+    /**
+     * Parses the AI's response to extract diff code blocks.
+     *
+     * @param string $responseText The raw response from the AI.
+     * @return array An array of diff strings.
+     */
+    public function parseDiffs($responseText)
+    {
+        $diffs = [];
+        // Regex to find diff code blocks
+        $pattern = '/```diff\n(.*?)\n```/s';
+        preg_match_all($pattern, $responseText, $matches);
+
+        if (!empty($matches[1])) {
+            $diffs = $matches[1];
+        }
+
+        return $diffs;
     }
 }

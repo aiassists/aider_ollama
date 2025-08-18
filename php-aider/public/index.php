@@ -23,6 +23,8 @@ if ($route === '/clone' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     handle_get_files();
 } else if ($route === '/api/chat' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     handle_chat_request();
+} else if ($route === '/api/commit' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    handle_commit_request();
 } else {
     show_home_page();
 }
@@ -108,6 +110,26 @@ function handle_get_files() {
     }
 }
 
+function handle_commit_request() {
+    header('Content-Type: application/json');
+    $post_data = json_decode(file_get_contents('php://input'), true);
+
+    if (!isset($post_data['message']) || !isset($_SESSION['repo_path'])) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Commit message and repository are required.']);
+        return;
+    }
+
+    try {
+        $repo = new GitRepo($_SESSION['repo_path']);
+        $output = $repo->commit($post_data['message']);
+        echo json_encode(['output' => $output]);
+    } catch (Exception $e) {
+        http_response_code(500);
+        echo json_encode(['error' => $e->getMessage()]);
+    }
+}
+
 function handle_chat_request() {
     header('Content-Type: application/json');
     $post_data = json_decode(file_get_contents('php://input'), true);
@@ -119,10 +141,27 @@ function handle_chat_request() {
     }
 
     try {
+        $repo = new GitRepo($_SESSION['repo_path']);
+        $fileContents = [];
+        if (isset($post_data['files']) && is_array($post_data['files'])) {
+            foreach ($post_data['files'] as $file) {
+                $content = $repo->readFile($file);
+                if ($content !== false) {
+                    $fileContents[$file] = $content;
+                }
+            }
+        }
+
         $coder = new Coder($_SESSION['api_key']);
-        // For now, we are not passing any file context.
-        $response = $coder->chat($post_data['message']);
-        echo json_encode(['reply' => $response]);
+        $response = $coder->chat($post_data['message'], $fileContents);
+
+        $diffs = $coder->parseDiffs($response);
+        $patch_results = [];
+        foreach ($diffs as $diff) {
+            $patch_results[] = $repo->applyPatch($diff);
+        }
+
+        echo json_encode(['reply' => $response, 'patch_results' => $patch_results]);
     } catch (Exception $e) {
         http_response_code(500);
         echo json_encode(['error' => $e->getMessage()]);

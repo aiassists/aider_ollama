@@ -68,6 +68,12 @@
                 <textarea name="message" rows="4" placeholder="Enter your message..."></textarea>
                 <button type="submit">Send</button>
             </form>
+            <div id="commit-container">
+                <form id="commit-form">
+                    <input type="text" name="commit_message" placeholder="Commit message..." size="50" required>
+                    <button type="submit">Commit Changes</button>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -95,9 +101,20 @@
                         fileList.appendChild(errorItem);
                         return;
                     }
-                    files.forEach(file => {
+                    files.forEach((file, index) => {
                         const listItem = document.createElement('li');
-                        listItem.textContent = file;
+                        const checkbox = document.createElement('input');
+                        checkbox.type = 'checkbox';
+                        checkbox.id = 'file-' + index;
+                        checkbox.name = 'files';
+                        checkbox.value = file;
+
+                        const label = document.createElement('label');
+                        label.htmlFor = 'file-' + index;
+                        label.textContent = file;
+
+                        listItem.appendChild(checkbox);
+                        listItem.appendChild(label);
                         fileList.appendChild(listItem);
                     });
                 })
@@ -120,12 +137,15 @@
                 messageInput.value = '';
                 messageInput.disabled = true;
 
+                const selectedFiles = Array.from(fileList.querySelectorAll('input[type="checkbox"]:checked'))
+                    .map(checkbox => checkbox.value);
+
                 fetch('/index.php/api/chat', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify({ message: message }),
+                    body: JSON.stringify({ message: message, files: selectedFiles }),
                 })
                 .then(response => response.json())
                 .then(data => {
@@ -133,6 +153,16 @@
                         appendMessage('Error', data.error, 'red');
                     } else {
                         appendMessage('Assistant', data.reply);
+                        if (data.patch_results && data.patch_results.length > 0) {
+                            let results_message = "Patch Results:\\n";
+                            data.patch_results.forEach((result, index) => {
+                                results_message += `Patch ${index + 1}: ${result.success ? 'SUCCESS' : 'FAILURE'}\\n`;
+                                if (result.output) {
+                                    results_message += `Output:\\n${result.output}\\n`;
+                                }
+                            });
+                            appendMessage('System', results_message, 'grey');
+                        }
                     }
                 })
                 .catch(error => {
@@ -142,6 +172,44 @@
                 .finally(() => {
                     messageInput.disabled = false;
                     messageInput.focus();
+                });
+            });
+
+            const commitForm = document.getElementById('commit-form');
+
+            commitForm.addEventListener('submit', function(event) {
+                event.preventDefault();
+                const messageInput = commitForm.querySelector('input[name="commit_message"]');
+                const message = messageInput.value.trim();
+                if (!message) {
+                    alert('Commit message cannot be empty.');
+                    return;
+                }
+
+                messageInput.disabled = true;
+
+                fetch('/index.php/api/commit', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ message: message }),
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        appendMessage('Commit Error', data.error, 'red');
+                    } else {
+                        appendMessage('Commit Output', data.output);
+                        messageInput.value = '';
+                    }
+                })
+                .catch(error => {
+                    appendMessage('Commit Error', 'Failed to get response from server.', 'red');
+                    console.error('Error in commit:', error);
+                })
+                .finally(() => {
+                    messageInput.disabled = false;
                 });
             });
 
